@@ -1,0 +1,1040 @@
+---
+title: "DEseq2 GABAGLUT"
+output: pdf_document
+date: "2026-04-02"
+---
+
+# RNA-seq Pipeline — RUN2 Clean Version
+
+# =============================================================================
+
+# GABA vs Glutamatergic | Mouse | HTSeq Counts
+
+# DESeq2 → PCA → Volcano → Bullseye → Heatmap → GSEA → GO
+
+# Clean RUN2 version
+
+# Author: Fatima Lozano
+
+# =============================================================================
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 0. Packages
+# ─────────────────────────────────────────────────────────────────────────────
+
+if (!require("BiocManager")) install.packages("BiocManager")
+
+BiocManager::install(c(
+  "DESeq2",
+  "org.Mm.eg.db",
+  "ComplexHeatmap",
+  "clusterProfiler",
+  "enrichplot",
+  "GO.db",
+  "GSVA"
+))
+
+install.packages(c(
+  "ggplot2",
+  "ggrepel",
+  "dplyr",
+  "tidyr",
+  "pheatmap",
+  "RColorBrewer",
+  "writexl",
+  "EnhancedVolcano",
+  "purrr"
+))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. Libraries
+# ─────────────────────────────────────────────────────────────────────────────
+
+suppressPackageStartupMessages({
+  library(DESeq2)
+  library(AnnotationDbi)
+  library(org.Mm.eg.db)
+  library(ggplot2)
+  library(ggrepel)
+  library(dplyr)
+  library(tidyr)
+  library(purrr)
+  library(clusterProfiler)
+  library(enrichplot)
+  library(EnhancedVolcano)
+  library(pheatmap)
+  library(RColorBrewer)
+  library(ComplexHeatmap)
+  library(circlize)
+  library(writexl)
+})
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. Directories
+# ─────────────────────────────────────────────────────────────────────────────
+
+run_label <- "run2"
+
+counts_dir <- "/Users/fatimalozano/Desktop/Masters_Macbook_File/Thesis/htseq_outputs/counts"
+output_dir <- "results_run2"
+
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. Functions
+# ─────────────────────────────────────────────────────────────────────────────
+
+annotate_results <- function(res_df) {
+
+  ens_ids <- gsub("\\..*", "", rownames(res_df))
+
+  res_df$ensembl_id <- ens_ids
+
+  res_df$gene_symbol <- mapIds(
+    org.Mm.eg.db,
+    keys = ens_ids,
+    column = "SYMBOL",
+    keytype = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  res_df$entrez_id <- mapIds(
+    org.Mm.eg.db,
+    keys = ens_ids,
+    column = "ENTREZID",
+    keytype = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  res_df$gene_name <- mapIds(
+    org.Mm.eg.db,
+    keys = ens_ids,
+    column = "GENENAME",
+    keytype = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  return(res_df)
+}
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. Import HTSeq Counts
+# ─────────────────────────────────────────────────────────────────────────────
+
+sampleFiles <- list.files(counts_dir, pattern = "*.txt")
+
+sampleTable_run2 <- data.frame( sampleName = sampleFiles, fileName = sampleFiles, species = factor(c(rep("mouse", 1), rep("rat", 1))), cellType = factor(c(rep("GABA", 12), rep("Glutamatergic", 12))), condition = factor(ifelse(grepl("glia", sampleFiles, ignore.case = TRUE), "glia", "no_glia")))
+
+mouseTable_run2 <- sampleTable_run2[
+  sampleTable_run2$species == "mouse",
+]
+
+glutamateTable_run2 <- mouseTable_run2[
+  mouseTable_run2$cellType == "Glutamatergic",
+]
+
+GABAtable_run2 <- mouseTable_run2[
+  mouseTable_run2$cellType == "GABA",
+]
+
+ratTable_run2 <- sampleTable_run2[
+  sampleTable_run2$species == "rat",
+]
+
+rat_glutamateTable <- ratTable_run2[
+  ratTable_run2$cellType == "Glutamatergic",
+]
+
+rat_GABATable <- ratTable_run2[
+  ratTable_run2$cellType == "GABA",
+]
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. DESeq — ALL MOUSE SAMPLES
+# ─────────────────────────────────────────────────────────────────────────────
+
+dds_mouse_run2 <- DESeqDataSetFromHTSeqCount(
+  sampleTable = mouseTable_run2,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+all_keep_run2 <- rowSums(counts(dds_mouse_run2) >= 10) >= 6
+
+dds_mouse_run2 <- dds_mouse_run2[all_keep_run2, ]
+
+dds_mouse_run2$condition <- relevel(
+  dds_mouse_run2$condition,
+  ref = "no_glia"
+)
+
+# Run DESeq
+
+dds_mouse_run2 <- DESeq(dds_mouse_run2)
+
+# Results
+
+mouse_dds_res_run2 <- results(
+  dds_mouse_run2,
+  contrast = c("condition", "glia", "no_glia")
+)
+
+df_mouse_dds_res_run2 <- data.frame(mouse_dds_res_run2)
+
+df_mouse_dds_res_run2 <- annotate_results(df_mouse_dds_res_run2)
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. PCA — ALL SAMPLES
+# ─────────────────────────────────────────────────────────────────────────────
+
+mouse_rld_run2 <- rlog(dds_mouse_run2, blind = TRUE)
+
+mouse_pcaData_run2 <- plotPCA(
+  mouse_rld_run2,
+  intgroup = c("condition"),
+  returnData = TRUE
+)
+
+mouse_percentVar_run2 <- round(
+  100 * attr(mouse_pcaData_run2, "percentVar"),
+  1
+)
+
+PCAplot_allSamples_run2 <- ggplot(
+  mouse_pcaData_run2,
+  aes(
+    x = PC1,
+    y = PC2,
+    color = condition,
+    label = name
+  )
+) +
+  geom_point(size = 4) +
+  geom_text_repel(size = 3) +
+  theme_classic()
+
+PCAplot_allSamples_run2
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. GLUTAMATERGIC DESEQ
+# ─────────────────────────────────────────────────────────────────────────────
+
+dds_mouse_glut_run2 <- DESeqDataSetFromHTSeqCount(
+  sampleTable = glutamateTable_run2,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+keep_glut_run2 <- rowSums(counts(dds_mouse_glut_run2) >= 10) >= 3
+
+dds_mouse_glut_run2 <- dds_mouse_glut_run2[keep_glut_run2, ]
+
+dds_mouse_glut_run2$condition <- relevel(
+  dds_mouse_glut_run2$condition,
+  ref = "no_glia"
+)
+
+# Run DESeq
+
+dds_mouse_glut_run2 <- DESeq(dds_mouse_glut_run2)
+
+# Results
+
+mouse_dds_res_glut_run2 <- results(
+  dds_mouse_glut_run2,
+  contrast = c("condition", "glia", "no_glia")
+)
+
+df_mouse_dds_res_glut_run2 <- data.frame(
+  mouse_dds_res_glut_run2
+)
+
+df_mouse_dds_res_glut_run2 <- annotate_results(
+  df_mouse_dds_res_glut_run2
+)
+
+# PCA
+
+Glut_transformed_run2 <- rlog(
+  dds_mouse_glut_run2,
+  blind = TRUE
+)
+
+Glut_pcaData_run2 <- plotPCA(
+  Glut_transformed_run2,
+  intgroup = c("condition"),
+  returnData = TRUE
+)
+
+PCAplot_glut_run2 <- ggplot(
+  Glut_pcaData_run2,
+  aes(
+    PC1,
+    PC2,
+    color = condition,
+    label = name
+  )
+) +
+  geom_point(size = 4) +
+  geom_text_repel(size = 3) +
+  theme_classic()
+
+PCAplot_glut_run2
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. GABA DESEQ
+# ─────────────────────────────────────────────────────────────────────────────
+
+dds_mouse_GABA_run2 <- DESeqDataSetFromHTSeqCount(
+  sampleTable = GABAtable_run2,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+keep_GABA_run2 <- rowSums(counts(dds_mouse_GABA_run2) >= 10) >= 3
+
+dds_mouse_GABA_run2 <- dds_mouse_GABA_run2[keep_GABA_run2, ]
+
+dds_mouse_GABA_run2$condition <- relevel(
+  dds_mouse_GABA_run2$condition,
+  ref = "no_glia"
+)
+
+# Run DESeq
+
+dds_mouse_GABA_run2 <- DESeq(dds_mouse_GABA_run2)
+
+# Results
+
+mouse_dds_res_GABA_run2 <- results(
+  dds_mouse_GABA_run2,
+  contrast = c("condition", "glia", "no_glia")
+)
+
+df_mouse_dds_res_GABA_run2 <- data.frame(
+  mouse_dds_res_GABA_run2
+)
+
+df_mouse_dds_res_GABA_run2 <- annotate_results(
+  df_mouse_dds_res_GABA_run2
+)
+
+# PCA
+
+GABA_transformed_run2 <- rlog(
+  dds_mouse_GABA_run2,
+  blind = TRUE
+)
+
+GABA_pcaData_run2 <- plotPCA(
+  GABA_transformed_run2,
+  intgroup = c("condition"),
+  returnData = TRUE
+)
+
+PCAplot_GABA_run2 <- ggplot(
+  GABA_pcaData_run2,
+  aes(
+    PC1,
+    PC2,
+    color = condition,
+    label = name
+  )
+) +
+  geom_point(size = 4) +
+  geom_text_repel(size = 3) +
+  theme_classic()
+
+PCAplot_GABA_run2
+
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 9. Prefix + Merge Results
+# ─────────────────────────────────────────────────────────────────────────────
+
+colnames(df_mouse_dds_res_glut_run2) <- paste0(
+  "glut_",
+  colnames(df_mouse_dds_res_glut_run2)
+)
+
+colnames(df_mouse_dds_res_GABA_run2) <- paste0(
+  "gb_",
+  colnames(df_mouse_dds_res_GABA_run2)
+)
+
+# Rename IDs
+
+df_mouse_dds_res_glut_run2 <-
+  df_mouse_dds_res_glut_run2 %>%
+  rename(
+    ensembl_id = glut_ensembl_id,
+    gene_symbol = glut_gene_symbol
+  )
+
+
+df_mouse_dds_res_GABA_run2 <-
+  df_mouse_dds_res_GABA_run2 %>%
+  rename(
+    ensembl_id = gb_ensembl_id,
+    gene_symbol = gb_gene_symbol
+  )
+
+# Merge
+
+GABAglut_merged_results_run2 <- left_join(
+  df_mouse_dds_res_glut_run2,
+  df_mouse_dds_res_GABA_run2,
+  by = c("ensembl_id", "gene_symbol")
+)
+
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────────────────────
+# 10. Volcano Plot — Glut
+# ─────────────────────────────────────────────────────────────────────────────
+
+sig_gene_names_glut_run2 <-
+  GABAglut_merged_results_run2 %>%
+  filter(
+    !is.na(glut_log2FoldChange),
+    !is.na(glut_padj),
+    glut_padj < 0.05
+  ) %>%
+  mutate(score = abs(glut_log2FoldChange) * -log10(glut_padj)) %>%
+  slice_max(score, n = 150) %>%
+  pull(gene_symbol)
+
+EnhancedVolcano(
+  df_mouse_dds_res_glut_run2,
+  lab = df_mouse_dds_res_glut_run2$gene_symbol,
+  x = "glut_log2FoldChange",
+  y = "glut_padj",
+  title = "Glut RUN2 Results",
+  pCutoff = 0.0005,
+  FCcutoff = 2
+)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 11. Volcano Plot — GABA
+# ─────────────────────────────────────────────────────────────────────────────
+
+sig_gene_names_GABA_run2 <-
+  GABAglut_merged_results_run2 %>%
+  filter(
+    !is.na(gb_log2FoldChange),
+    !is.na(gb_padj),
+    gb_padj < 0.05
+  ) %>%
+  mutate(score = abs(gb_log2FoldChange) * -log10(gb_padj)) %>%
+  slice_max(score, n = 150) %>%
+  pull(gene_symbol)
+
+EnhancedVolcano(
+  df_mouse_dds_res_GABA_run2,
+  lab = df_mouse_dds_res_GABA_run2$gene_symbol,
+  x = "gb_log2FoldChange",
+  y = "gb_padj",
+  title = "GABA RUN2 Results",
+  pCutoff = 0.005,
+  FCcutoff = 1
+)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 12. Bullseye Plot Data
+# ─────────────────────────────────────────────────────────────────────────────
+
+merged_significance_annotated_run2 <-
+  GABAglut_merged_results_run2 %>%
+  filter(
+    !is.na(gb_log2FoldChange),
+    !is.na(glut_log2FoldChange),
+    !is.na(gb_padj),
+    !is.na(glut_padj)
+  ) %>%
+  mutate(
+    sig_gb = gb_padj < 0.05 & abs(gb_log2FoldChange) > 1.5,
+    sig_glut = glut_padj < 0.05 & abs(glut_log2FoldChange) > 1.5
+  )
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 13. Save Outputs
+# ─────────────────────────────────────────────────────────────────────────────
+
+ggsave(
+  file.path(output_dir, paste0(run_label, "_PCA_all.pdf")),
+  PCAplot_allSamples_run2,
+  width = 8,
+  height = 6
+)
+
+ggsave(
+  file.path(output_dir, paste0(run_label, "_PCA_glut.pdf")),
+  PCAplot_glut_run2,
+  width = 8,
+  height = 6
+)
+
+ggsave(
+  file.path(output_dir, paste0(run_label, "_PCA_GABA.pdf")),
+  PCAplot_GABA_run2,
+  width = 8,
+  height = 6
+)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# END RUN2 PIPELINE
+# ─────────────────────────────────────────────────────────────────────────────
+```
+
+```{r}
+# ─────────────────────────────────────────────────────────────
+# LogFC Scatter Plot: GABA vs Glutamatergic
+# Clean Version with Gene Labels
+# ─────────────────────────────────────────────────────────────
+
+library(ggplot2)
+library(ggrepel)
+library(dplyr)
+
+# ─────────────────────────────────────────────────────────────
+# Parameters
+# ─────────────────────────────────────────────────────────────
+
+padj_threshold  <- 0.05
+logfc_threshold <- 1.5
+
+# ─────────────────────────────────────────────────────────────
+# Annotate significance and quadrants
+# ─────────────────────────────────────────────────────────────
+
+plot_df <- GABAglut_merged_results_run2 %>%
+  filter(
+    !is.na(gb_log2FoldChange),
+    !is.na(glut_log2FoldChange),
+    !is.na(gb_padj),
+    !is.na(glut_padj)
+  ) %>%
+  mutate(
+    sig_gaba = gb_padj < padj_threshold &
+      abs(gb_log2FoldChange) > logfc_threshold,
+
+    sig_glut = glut_padj < padj_threshold &
+      abs(glut_log2FoldChange) > logfc_threshold,
+
+    quadrant = case_when(
+
+      # Significant in both
+      sig_gaba & sig_glut &
+        gb_log2FoldChange > 0 &
+        glut_log2FoldChange > 0 ~ "Up in both",
+
+      sig_gaba & sig_glut &
+        gb_log2FoldChange < 0 &
+        glut_log2FoldChange < 0 ~ "Down in both",
+
+      sig_gaba & sig_glut &
+        gb_log2FoldChange > 0 &
+        glut_log2FoldChange < 0 ~ "Up GABA / Down Glut",
+
+      sig_gaba & sig_glut &
+        gb_log2FoldChange < 0 &
+        glut_log2FoldChange > 0 ~ "Down GABA / Up Glut",
+
+      # GABA only
+      sig_gaba & !sig_glut &
+        gb_log2FoldChange > 0 ~ "Up GABA only",
+
+      sig_gaba & !sig_glut &
+        gb_log2FoldChange < 0 ~ "Down GABA only",
+
+      # Glut only
+      sig_glut & !sig_gaba &
+        glut_log2FoldChange > 0 ~ "Up Glut only",
+
+      sig_glut & !sig_gaba &
+        glut_log2FoldChange < 0 ~ "Down Glut only",
+
+      TRUE ~ "NS"
+    )
+  )
+
+# ─────────────────────────────────────────────────────────────
+# Gene labels
+# ─────────────────────────────────────────────────────────────
+
+label_df <- plot_df %>%
+  filter(
+    quadrant != "NS",
+    !is.na(gene_symbol),
+    gene_symbol %in% merged_significance_annotated_run2$gene_symbol
+  )
+
+# ─────────────────────────────────────────────────────────────
+# Colour palette
+# ─────────────────────────────────────────────────────────────
+
+quadrant_colors <- c(
+  "Up in both"          = "#f47068",
+  "Down in both"        = "#4A79BCFF",
+  "Up GABA / Down Glut" = "#00A5FFFF",
+  "Down GABA / Up Glut" = "#1697a6",
+  "Up GABA only"        = "#ffb703",
+  "Down GABA only"      = "#ffb703",
+  "Up Glut only"        = "#ff99c8",
+  "Down Glut only"      = "#ff99c8",
+  "NS"                  = "#CCCCCC"
+)
+
+# ─────────────────────────────────────────────────────────────
+# Plot
+# ─────────────────────────────────────────────────────────────
+
+gaba_glut_scatter <- ggplot(
+  plot_df,
+  aes(
+    x = gb_log2FoldChange,
+    y = glut_log2FoldChange
+  )
+) +
+
+  # Non-significant genes
+  geom_point(
+    data = filter(plot_df, quadrant == "NS"),
+    color = "#CCCCCC",
+    alpha = 0.4,
+    size = 0.5
+  ) +
+
+  # Significant genes
+  geom_point(
+    data = filter(plot_df, quadrant != "NS"),
+    aes(color = quadrant),
+    alpha = 0.6,
+    size = 0.6
+  ) +
+
+  # Threshold lines
+  geom_vline(
+    xintercept = c(-logfc_threshold, 0, logfc_threshold),
+    linetype = c("dashed", "solid", "dashed"),
+    color = "grey50",
+    linewidth = 0.35
+  ) +
+
+  geom_hline(
+    yintercept = c(-logfc_threshold, 0, logfc_threshold),
+    linetype = c("dashed", "solid", "dashed"),
+    color = "grey50",
+    linewidth = 0.35
+  ) +
+
+  # Diagonal reference
+  geom_abline(
+    linetype = "dotted",
+    color = "grey40",
+    linewidth = 0.35
+  ) +
+
+  # Gene labels
+  geom_text_repel(
+    data = label_df,
+    aes(
+      label = gene_symbol,
+      color = quadrant
+    ),
+    size = 3,
+    fontface = "italic",
+    box.padding = 0.5,
+    point.padding = 0.2,
+    segment.size = 0.3,
+    max.overlaps = 60,
+    show.legend = FALSE
+  ) +
+
+  # Colours
+  scale_color_manual(values = quadrant_colors) +
+
+  # Axes
+  scale_x_continuous(
+    breaks = seq(-9, 9, by = 1),
+    limits = c(-9, 9)
+  ) +
+
+  scale_y_continuous(
+    breaks = seq(-9, 9, by = 1),
+    limits = c(-9, 9)
+  ) +
+
+  coord_fixed() +
+
+  # Labels
+  labs(
+    title = "logFC: GABA vs Glutamatergic",
+    subtitle = "FDR < 0.05 | |log2FC| > 1.5",
+    x = "GABA log2FC",
+    y = "Glutamatergic log2FC",
+    color = NULL
+  ) +
+
+  # Theme
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    panel.grid.major = element_line(
+      color = "grey92",
+      linewidth = 0.3
+    )
+  )
+
+# Display plot
+gaba_glut_scatter
+
+# ─────────────────────────────────────────────────────────────
+# Save figure
+# ─────────────────────────────────────────────────────────────
+
+ggsave(
+  filename = file.path(output_dir,
+                       "180426_scatter_GABAxGlut_clean.pdf"),
+  plot = gaba_glut_scatter,
+  width = 9,
+  height = 9,
+  dpi = 300
+)
+
+```
+
+```{r RAT}
+# ─────────────────────────────────────────────────────────────
+# RUN 2 — Rat RNA-seq Analysis
+# Clean variable namespace (rat_run2_)
+# Preserves all Run 1 objects
+# ─────────────────────────────────────────────────────────────
+
+# ============================================================
+# Extract counts
+# ============================================================
+
+# Glutamatergic
+dds_rat_run2_glut <- DESeqDataSetFromHTSeqCount(
+  sampleTable = rat_glutamateTable,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+# GABAergic
+dds_rat_run2_GABA <- DESeqDataSetFromHTSeqCount(
+  sampleTable = rat_GABATable,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+# ============================================================
+# Filter low-count genes
+# ============================================================
+
+smallestGroupSize <- 3
+
+# Glut
+cat("Genes before filtering:", nrow(dds_rat_run2_glut), "\n")
+
+keep_glut_run2 <- rowSums(
+  counts(dds_rat_run2_glut) >= 10
+) >= smallestGroupSize
+
+dds_rat_run2_glut <- dds_rat_run2_glut[keep_glut_run2, ]
+
+cat("Genes after filtering:", nrow(dds_rat_run2_glut), "\n")
+
+# GABA
+cat("Genes before filtering:", nrow(dds_rat_run2_GABA), "\n")
+
+keep_GABA_run2 <- rowSums(
+  counts(dds_rat_run2_GABA) >= 10
+) >= smallestGroupSize
+
+dds_rat_run2_GABA <- dds_rat_run2_GABA[keep_GABA_run2, ]
+
+cat("Genes after filtering:", nrow(dds_rat_run2_GABA), "\n")
+
+# ============================================================
+# Size factor normalization + reference levels
+# ============================================================
+
+# Glut
+dds_rat_run2_glut <- estimateSizeFactors(dds_rat_run2_glut)
+
+dds_rat_run2_glut$condition <- relevel(
+  dds_rat_run2_glut$condition,
+  ref = "no_glia"
+)
+
+# GABA
+dds_rat_run2_GABA <- estimateSizeFactors(dds_rat_run2_GABA)
+
+dds_rat_run2_GABA$condition <- relevel(
+  dds_rat_run2_GABA$condition,
+  ref = "no_glia"
+)
+
+# ============================================================
+# Run DESeq2
+# ============================================================
+
+# Glut
+dds_rat_run2_glut <- DESeq(dds_rat_run2_glut)
+
+rat_run2_dds.res_glut <- results(
+  dds_rat_run2_glut,
+  contrast = c("condition", "glia", "no_glia")
+)
+
+df_rat_run2_dds.res_glut <- data.frame(
+  rat_run2_dds.res_glut
+)
+
+# GABA
+dds_rat_run2_GABA <- DESeq(dds_rat_run2_GABA)
+
+rat_run2_dds.res_GABA <- results(
+  dds_rat_run2_GABA,
+  contrast = c("condition", "glia", "no_glia")
+)
+
+df_rat_run2_dds.res_GABA <- data.frame(
+  rat_run2_dds.res_GABA
+)
+
+# ============================================================
+# Annotation function
+# ============================================================
+
+rat_run2_annotate_results <- function(res_df) {
+
+  ens_ids <- gsub("\\..*", "", rownames(res_df))
+
+  res_df$ensembl_id <- ens_ids
+
+  res_df$gene_symbol <- mapIds(
+    org.Rn.eg.db,
+    keys      = ens_ids,
+    column    = "SYMBOL",
+    keytype   = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  res_df$entrez_id <- mapIds(
+    org.Rn.eg.db,
+    keys      = ens_ids,
+    column    = "ENTREZID",
+    keytype   = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  res_df$gene_name <- mapIds(
+    org.Rn.eg.db,
+    keys      = ens_ids,
+    column    = "GENENAME",
+    keytype   = "ENSEMBL",
+    multiVals = "first"
+  )
+
+  return(res_df)
+}
+
+# ============================================================
+# Annotate DESeq results
+# ============================================================
+
+df_rat_run2_dds.res_glut <- rat_run2_annotate_results(
+  df_rat_run2_dds.res_glut
+)
+
+df_rat_run2_dds.res_GABA <- rat_run2_annotate_results(
+  df_rat_run2_dds.res_GABA
+)
+
+# ============================================================
+# Add prefixes
+# ============================================================
+
+colnames(df_rat_run2_dds.res_glut) <- paste0(
+  "glut_",
+  colnames(df_rat_run2_dds.res_glut)
+)
+
+colnames(df_rat_run2_dds.res_GABA) <- paste0(
+  "gb_",
+  colnames(df_rat_run2_dds.res_GABA)
+)
+
+# ============================================================
+# Rename shared columns
+# ============================================================
+
+df_rat_run2_dds.res_glut <- df_rat_run2_dds.res_glut %>%
+  rename(
+    ensembl_id  = glut_ensembl_id,
+    gene_symbol = glut_gene_symbol
+  )
+
+df_rat_run2_dds.res_GABA <- df_rat_run2_dds.res_GABA %>%
+  rename(
+    ensembl_id  = gb_ensembl_id,
+    gene_symbol = gb_gene_symbol
+  )
+
+# ============================================================
+# Merge glut + GABA results
+# ============================================================
+
+rat_run2_GABAglut_merged_results <- left_join(
+  df_rat_run2_dds.res_glut,
+  df_rat_run2_dds.res_GABA,
+  by = c("ensembl_id", "gene_symbol")
+)
+
+# ============================================================
+# Raw counts extraction
+# ============================================================
+
+rat_run2_raw_counts <- counts(
+  dds_rat_run2_glut,
+  normalized = FALSE
+)
+
+# ============================================================
+# Sample groups
+# ============================================================
+
+rat_run2_glia_samples <- rat_glutamateTable$sampleName[
+  rat_glutamateTable$condition == "glia"
+]
+
+rat_run2_no_glia_samples <- rat_glutamateTable$sampleName[
+  rat_glutamateTable$condition == "no_glia"
+]
+
+# ============================================================
+# Count summaries
+# ============================================================
+
+rat_run2_counts_df <- data.frame(
+
+  ensembl_id = gsub(
+    "\\..*",
+    "",
+    rownames(rat_run2_raw_counts)
+  ),
+
+  glia_total = rowSums(
+    rat_run2_raw_counts[
+      ,
+      rat_run2_glia_samples,
+      drop = FALSE
+    ]
+  ),
+
+  no_glia_total = rowSums(
+    rat_run2_raw_counts[
+      ,
+      rat_run2_no_glia_samples,
+      drop = FALSE
+    ]
+  ),
+
+  glia_detected = rowSums(
+    rat_run2_raw_counts[
+      ,
+      rat_run2_glia_samples,
+      drop = FALSE
+    ] > 0
+  ) >= 1,
+
+  no_glia_detected = rowSums(
+    rat_run2_raw_counts[
+      ,
+      rat_run2_no_glia_samples,
+      drop = FALSE
+    ] > 0
+  ) >= 1
+)
+
+# ============================================================
+# Histogram plotting dataframe
+# ============================================================
+
+rat_run2_plot_df <- rat_run2_counts_df %>%
+  filter(glia_detected | no_glia_detected) %>%
+  mutate(
+    log2_glia = log2(
+      (glia_total / length(rat_run2_glia_samples)) + 1
+    ),
+
+    log2_no_glia = log2(
+      (no_glia_total / length(rat_run2_no_glia_samples)) + 1
+    )
+  ) %>%
+  pivot_longer(
+    cols = c(log2_glia, log2_no_glia),
+    names_to = "condition",
+    values_to = "log2_count"
+  ) %>%
+  mutate(
+    condition = recode(
+      condition,
+      "log2_glia" = "With glia",
+      "log2_no_glia" = "Without glia"
+    )
+  )
+
+```
+
+# Major Fixes Included
+
+* Added consistent `_run2` suffixes
+* Fixed incorrect DESeq glut assignment
+* Removed duplicated glut blocks
+* Added clean save naming convention
+* Simplified PCA sections
+* Cleaned object naming consistency
+* Created reusable `run_label`
+* Organized sections for rerunning figures easily
+
+# Main Objects to Reuse
+
+GABAglut_merged_results_run2
+merged_significance_annotated_run2
+
+Glut_pcaData_run2
+GABA_pcaData_run2
+
+PCAplot_glut_run2
+PCAplot_GABA_run2
+PCAplot_allSamples_run2
+
+
+df_mouse_dds_res_glut_run2
+df_mouse_dds_res_GABA_run2
+

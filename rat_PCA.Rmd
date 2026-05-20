@@ -1,0 +1,72 @@
+---
+title: "Rat All Samples PCA"
+output: pdf_document
+date: "2026-04-20"
+---
+
+```{r setup, include=FALSE}
+library(DESeq2)
+library(biomaRt)
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+library(pheatmap)
+library(RColorBrewer)
+
+counts_dir <- "/Users/fatimalozano/Desktop/Masters_Macbook_File/Thesis/htseq_outputs/counts"
+ratTable <- sampleTable[sampleTable$species == "rat",]
+
+```
+
+```{r Rat PCA}
+
+#Extracting all rat counts
+dds_rat <- DESeqDataSetFromHTSeqCount(
+  sampleTable = ratTable,
+  directory   = counts_dir,
+  design      = ~ condition
+)
+
+# Filter low counts same way as mouse
+cat("Genes before filtering:", nrow(dds_rat), "\n")
+smallestGroupSize <- 3
+keep <- rowSums(counts(dds_rat) >= 10) >= smallestGroupSize
+dds_rat  <- dds_rat[keep, ]
+cat("Genes after filtering:", nrow(dds_rat), "\n")
+
+dds_rat <- estimateSizeFactors(dds_rat)
+
+#Setting Reference Levels
+dds_rat$condition <- relevel(dds_rat$condition, ref = "no_glia")
+
+# Log2 Transformation blind=TRUE
+rat_rld <- rlog(dds_rat, blind = TRUE)
+rat_transformed <- rat_rld
+
+rat_pcaData <- plotPCA(rat_transformed,
+                   intgroup = c("condition"),
+                   returnData = TRUE)
+rat_percentVar <- round(100 * attr(rat_pcaData, "percentVar"), 1)
+
+ggplot(rat_pcaData, aes(x = PC1, y = PC2,
+                    color = condition,
+                    label = name)) +
+  geom_point(size = 4, alpha = 0.85) +
+  geom_text_repel(size = 3, color = "black", max.overlaps = 20,
+                  box.padding = 0.4) +
+  scale_color_manual(values = c("glia" = "#E63946",
+                                "no_glia" = "#457B9D")) +
+  scale_shape_manual(values = c("glia" = 16, "no_glia" = 17)) +
+  xlab(paste0("PC1: ", rat_percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", rat_percentVar[2], "% variance")) +
+  coord_fixed() +                    
+  labs(title    = paste0("Rat PCA — rlog transformed counts"),
+       color    = "Glia") +
+  theme_classic(base_size = 13) +
+  theme(plot.title = element_text(face = "bold"))
+
+ggsave("results/all_rat_pca.pdf", width = 13, height = 11, dpi = 300)
+
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
