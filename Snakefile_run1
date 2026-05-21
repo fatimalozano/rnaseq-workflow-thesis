@@ -1,0 +1,176 @@
+#!bin/env/python
+
+configfile: "/data/cephfs-1/home/users/falo10_c/configs/config.yaml"  # Adjust path as needed
+
+#Variables
+SAMPLES = config["samples"]
+SPECIES = ["mouse", "rat"]
+MOUSE_GTF = config["mouse_gtf_file"]
+RAT_GTF = config["rat_gtf_file"]
+MOUSE_STAR_INDEX = config["mouse_star_index"]
+RAT_STAR_INDEX = config["rat_star_index"]
+
+#Outputs:
+STAR = expand("alignment/{sample}_{species}.sorted.bam", sample = config["samples"], species = SPECIES)
+SORTEDQ = expand("trimmed/{sample}.fastq.gz", sample = config["samples"])
+QC = expand("FastQC/{sample}_fastqc.zip", sample=config["samples"])
+MULTIQC = "MultiQC/multiqc_report.html"
+HTSEQ_OUT = expand("counts/{sample}_{species}.counts.txt",
+                   species=SPECIES,
+                   sample=SAMPLES)
+rule all:
+    input:
+        MULTIQC,
+        QC,
+        HTSEQ_OUT,
+        STAR
+
+rule fastqc:
+    input:
+        sample=lambda wildcards: expand(f"trimmed/{config['samples'][wildcards.sample]}.fastq.gz")
+    output:
+        # Output needs to end in '_fastqc.html' for multiqc to work
+        html="FastQC/{sample}_fastqc.html",
+        zip="FastQC/{sample}_fastqc.zip"
+    resources:
+        mem='8G',
+        time='04:00:00'
+    wrapper:
+        "0.21.0/bio/fastqc"
+
+rule multiqc_fastq:
+    input:
+        expand("FastQC/{sample}_fastqc.html", sample=SAMPLES)
+    output:
+        "MultiQC/multiqc_report.html"
+    log:
+        "logs/multiqc.log"
+    shell:
+        """
+        mkdir -p MultiQC logs
+
+        multiqc FastQC \
+            -o MultiQC \
+            > {log} 2>&1
+        """
+
+rule sortfastq:
+    input:
+        sample = lambda wildcards: expand(f"trimmed/{config['samples'][wildcards.sample]}.fastq.gz")
+    output:
+        "trimmed/{sample}.sorted.fastq.gz"
+    shell:
+        """
+        zcat {input.sample} | paste - - - - | sort -k1,1 -t " " | tr "\t" "\n" | gzip > {output}
+        """
+
+rule flagstat_bam:
+    input:
+        "alignment/{sample}_{species}.sorted.bam"
+    output:
+                "alignment/{sample}_{species}.sorted.bam.flagstat"
+    log:
+        "logs/{sample}_{species}.flagstat_bam"
+    shell:
+        """
+        samtools flagstat {input} > {output} 2> {log}
+        """
+
+rule index_bam:
+	input:
+		"alignment/{sample}_{species}.sorted.bam"
+	output:
+		"alignment/{sample}_{species}.sorted.bam.bai"
+	log:
+                "logs/{sample}_{species}.index_bam"
+	threads: 1
+        resources:
+            mem='10G',
+            time='04:00:00'
+	shell:
+                """
+                samtools index {input} 2> {log}
+                """
+
+rule alignmouse:
+    input:
+        fq=lambda wildcards: expand(f"trimmed/{config['samples'][wildcards.sample]}.fastq.gz"),
+        genome=MOUSE_STAR_INDEX,
+        gtf=MOUSE_GTF
+    output:
+        bam="alignment/{sample}_mouse_Aligned.out.bam",
+        unmapped = "alignment/{sample}_mouse_Unmapped.out.mate1",
+    log: 
+        "logs/mouse/{sample}_align_sort.log"
+    threads: 16
+    resources:
+        mem_mb=36384,
+        time='04:00:00'
+    shell:
+        """
+        STAR --genomeDir {input.genome} \
+        --outFileNamePrefix alignment/{wildcards.sample}_mouse_ \
+        --readFilesIn {input.fq} \
+        --readFilesCommand zcat \
+        --runThreadN {threads} \
+        --outSAMtype BAM Unsorted \
+        --outReadsUnmapped Fastx  \
+        --sjdbGTFfile {input.gtf} 
+        """
+
+rule sort_mouse:
+    input: "alignment/{sample}_mouse_Aligned.out.bam"
+    output: "alignment/{sample}_mouse.sorted.bam"
+    threads: 4
+    shell:
+        """
+        samtools sort -@ {threads} -O bam {input} -o {output}
+        rm {input}
+        """
+rule alignrat:
+    input: 
+        fq="alignment/{sample}_mouse_Unmapped.out.mate1",
+        genome=RAT_STAR_INDEX,
+        gtf=RAT_GTF
+    output:"alignment/{sample}_rat_Aligned.out.bam"
+    log: "logs/{sample}_rat_align.log"
+    threads: 16
+    resources:
+        mem_mb=36384,
+        time='04:00:00'
+    shell:
+        """
+        STAR --genomeDir {input.genome} \
+        --outFileNamePrefix alignment/{wildcards.sample}_rat_ \
+        --readFilesIn {input.fq} \
+        --runThreadN {threads} \
+        --outSAMtype BAM Unsorted \
+        --sjdbGTFfile {input.gtf}
+
+        """
+
+rule sort_rat:
+    input: "alignment/{sample}_rat_Aligned.out.bam"
+    output: "alignment/{sample}_rat.sorted.bam"
+    threads: 4
+    shell:
+        """
+        samtools sort -@ {threads} -O bam {input} -o {output}
+        rm {input}
+        """
+
+rule htseq_mouse:
+    input: "alignment/{sample}_mouse.sorted.bam"
+    output: "counts/{sample}_mouse.counts.txt"
+    shell:
+        """
+        htseq-count -f bam -r pos -s no -i gene_id {input} {MOUSE_GTF} > {output}
+        """
+
+rule htseq_rat:
+    input: "alignment/{sample}_rat.sorted.bam"
+    output: "counts/{sample}_rat.counts.txt"
+    shell:
+        """
+        htseq-count -f bam -r pos -s no -i gene_id {input} {RAT_GTF} > {output}
+        """
