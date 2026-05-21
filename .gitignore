@@ -1,1 +1,20 @@
 ThesisREnvironment.RData
+# RStudio
+.Rproj.user/
+.Rhistory
+.RData
+.RDataTmp
+.DS_Store
+
+# Results and figures
+results/
+results_run2/
+mouse_dds_files/
+*.pdf
+*.jpeg
+*.png
+
+# Large data
+*.RData
+*.rds
+*.xlsx
