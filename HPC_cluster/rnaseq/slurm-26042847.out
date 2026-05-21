@@ -1,0 +1,34 @@
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 16
+Rules claiming more threads will be scaled down.
+Provided resources: mem_mb=36384, mem_mib=34699, disk_mb=56436, disk_mib=53822
+Conda environments: ignored
+Select jobs to execute...
+
+[Thu May 14 15:46:27 2026]
+rule alignmouse:
+    input: trimmed/GABAergic_withGlia_rep2_R.fastq.gz, /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/mouse_star_index, /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/gencode.vM38.basic.annotation.gtf
+    output: alignment/GABAglia_2_mouse_Aligned.out.bam, alignment/GABAglia_2_mouse_Unmapped.out.mate1
+    log: logs/mouse/GABAglia_2_align_sort.log
+    jobid: 0
+    reason: Forced execution
+    wildcards: sample=GABAglia_2
+    threads: 16
+    resources: mem_mb=36384, mem_mib=34699, disk_mb=56436, disk_mib=53822, tmpdir=/data/cephfs-1/home/users/falo10_c/scratch/tmp, time=04:00:00
+
+
+        STAR --genomeDir /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/mouse_star_index         --outFileNamePrefix alignment/GABAglia_2_mouse_         --readFilesIn trimmed/GABAergic_withGlia_rep2_R.fastq.gz         --readFilesCommand zcat         --runThreadN 16         --outSAMtype BAM Unsorted         --outReadsUnmapped Fastx          --sjdbGTFfile /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/gencode.vM38.basic.annotation.gtf          --outFilterMismatchNmax 1 
+        
+	/data/cephfs-1/work/groups/newman/users/falo10_c/miniforge/envs/RNAseq2/bin/STAR-avx2 --genomeDir /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/mouse_star_index --outFileNamePrefix alignment/GABAglia_2_mouse_ --readFilesIn trimmed/GABAergic_withGlia_rep2_R.fastq.gz --readFilesCommand zcat --runThreadN 16 --outSAMtype BAM Unsorted --outReadsUnmapped Fastx --sjdbGTFfile /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/gencode.vM38.basic.annotation.gtf --outFilterMismatchNmax 1
+	STAR version: 2.7.11b   compiled: 2025-11-14T12:06:42+0000 :/opt/conda/conda-bld/star_1763121846936/work/source
+May 14 15:46:27 ..... started STAR run
+May 14 15:46:27 ..... loading genome
+May 14 15:46:47 ..... processing annotations GTF
+May 14 15:46:54 ..... inserting junctions into the genome indices
+May 14 15:48:16 ..... started mapping
+May 14 15:50:08 ..... finished mapping
+May 14 15:50:10 ..... finished successfully
+[Thu May 14 15:50:11 2026]
+Finished job 0.
+1 of 1 steps (100%) done

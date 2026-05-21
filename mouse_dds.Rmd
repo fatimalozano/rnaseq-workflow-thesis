@@ -12,45 +12,101 @@ knitr::opts_chunk$set(echo = TRUE)
 # =============================================================================
 # RNA-seq Pipeline: GABA vs Glutamatergic | Mouse | HTSeq Counts
 # DESeq2 → Annotation → Volcano → Scatter → Heatmap → GSEA → GO Enrichment
-# Author: Fatima Lozano | Date: 2026-04-02
 # =============================================================================
  
-# ── 0. Install Packages (run once) ────────────────────────────────────────────
-if (!require("BiocManager")) install.packages("BiocManager")
-BiocManager::install(c("DESeq2", "org.Mm.eg.db", "ComplexHeatmap",
-                 "clusterProfiler", "enrichplot", "GO.db", "GSVA"))
-install.packages(c("ggplot2", "ggrepel", "dplyr", "tidyr",
-                   "pheatmap", "RColorBrewer", "writexl",
-                   "EnhancedVolcano", "purrr"))
- 
-# ── 1. Libraries ──────────────────────────────────────────────────────────────
+# =============================================================================
+# required packages 
+# =============================================================================
+
+if (!require("BiocManager")) {
+  install.packages("BiocManager")
+}
+
+BiocManager::install(
+  c(
+    "DESeq2",
+    "org.Mm.eg.db",
+    "ComplexHeatmap",
+    "clusterProfiler",
+    "enrichplot",
+    "GO.db",
+    "GSVA"
+  )
+)
+
+install.packages(
+  c(
+    "ggplot2",
+    "ggrepel",
+    "dplyr",
+    "tidyr",
+    "pheatmap",
+    "RColorBrewer",
+    "writexl",
+    "EnhancedVolcano",
+    "purrr"
+  )
+)
+
+
+# =============================================================================
+# library load
+# =============================================================================
+
 suppressPackageStartupMessages({
+
   library(DESeq2)
   library(AnnotationDbi)
   library(org.Mm.eg.db)
+
   library(ggplot2)
   library(ggrepel)
+
   library(dplyr)
   library(tidyr)
   library(purrr)
+
   library(clusterProfiler)
   library(enrichplot)
+
   library(EnhancedVolcano)
+
   library(pheatmap)
-  library(RColorBrewer)
   library(ComplexHeatmap)
   library(circlize)
+
+  library(RColorBrewer)
+
   library(writexl)
 })
 
-# ── 2. Directories ────────────────────────────────────────────────────────────
+# =============================================================================
+# setting up the directories 
+# =============================================================================
 counts_dir <- "/Users/fatimalozano/Desktop/Masters_Macbook_File/Thesis/htseq_outputs/counts"
 output_dir <- "results"
 
 ```
 
 ```{r functions}
-
+# =============================================================================
+# function to annotate DESeq2 results
+# =============================================================================
+# purpose:
+#   adds Ensembl IDs, gene symbols, Entrez IDs, and gene names
+#   to a DESeq2 results data frame.
+#
+# input:
+#   res_df : data.frame
+#       DESeq2 results object converted to data frame.
+#       Row names must contain Ensembl IDs.
+#
+# output:
+#   annotated data frame with:
+#       - ensembl_id
+#       - gene_symbol
+#       - entrez_id
+#       - gene_name
 
 annotate_results <- function(res_df) {
   # res_df has rownames = Ensembl IDs (strip version suffix if present)
@@ -70,119 +126,18 @@ annotate_results <- function(res_df) {
 }
 
 
-# ── Function to convert pathway core_enrichment to annotated gene table ────────
-get_pathway_genes <- function(gsea_results, row_index, org_db = org.Mm.eg.db) {
-  
-  # Extract the row
-  pathway_row <- as.data.frame(gsea_results)[row_index, ]
-  
-  # Get Entrez IDs from core_enrichment (/ separated)
-  entrez_ids <- strsplit(pathway_row$core_enrichment, "/")[[1]]
-  
-  # Convert to symbols
-  gene_symbols <- mapIds(org_db,
-                          keys      = entrez_ids,
-                          column    = "SYMBOL",
-                          keytype   = "ENTREZID",
-                          multiVals = "first")
-  
-  # Return clean data frame
-  result <- data.frame(
-    pathway     = pathway_row$Description,
-    NES         = round(pathway_row$NES, 3),
-    p.adjust    = signif(pathway_row$p.adjust, 3),
-    entrez_id   = entrez_ids,
-    gene_symbol = as.character(gene_symbols),
-    row.names   = NULL
-  )
-  
-  cat("Pathway:", pathway_row$Description, "\n")
-  cat("Genes:  ", nrow(result), "\n")
-  cat("NES:    ", round(pathway_row$NES, 3), "\n\n")
-  
-  return(result)
-}
-
-#Filter any df by matching gene symbols to sig_df
-filter_sig_genes <- function(df, gene_col, sig_df = sig_glut_up) {
-  result <- df %>% filter(.data[[gene_col]] %in% sig_df$gene_symbol)
-  
-  if (nrow(result) == 0) {
-    cat("No matches found\n")
-  } else {
-    cat("Matches found:", nrow(result), "genes\n")
-  }
-  
-  return(result)
-}
-
-# ── Function to convert / separated Ensembl IDs to gene symbols ───────────────
-convert_ensembl_col <- function(df, ensembl_col, org_db = org.Mm.eg.db) {
-  df %>%
-    mutate(gene_symbols = sapply(.data[[ensembl_col]], function(ids) {
-      
-      # Split by /
-      id_list <- strsplit(ids, "/")[[1]]
-      
-      # Strip version suffix if present
-      id_list <- gsub("\\..*", "", id_list)
-      
-      # Convert to symbols
-      symbols <- mapIds(org_db,
-                         keys      = id_list,
-                         column    = "SYMBOL",
-                         keytype   = "ENSEMBL",
-                         multiVals = "first")
-      
-      # Replace NAs with original ID so nothing is silently lost
-      symbols[is.na(symbols)] <- id_list[is.na(symbols)]
-      
-      # Paste back together with /
-      paste(symbols, collapse = "/")
-    }))
-}
-
-select_pathways_and_match <- function(enrich_df, rows, ref_df, ref_col = "ENSEMBL") {
-  
-  library(dplyr)
-  library(tidyr)
-  
-  # 1. Select pathways by row index
-  selected <- enrich_df[rows, ]
-  
-  # 2. Split gene lists into long format
-  selected_long <- selected %>%
-    separate_rows(geneID, sep = "/")
-  
-  # 3. Optional: clean ENSEMBL IDs (remove version numbers)
-  selected_long$geneID <- sub("\\..*", "", selected_long$geneID)
-  ref_df[[ref_col]] <- sub("\\..*", "", ref_df[[ref_col]])
-  
-  # 4. Match with reference dataframe
-  matched <- selected_long %>%
-    inner_join(ref_df, by = c("geneID" = ref_col))
-  
-  return(matched)
-}
-
 ```
 
-```{r directories, echo=FALSE}
-counts_dir <- "/Users/fatimalozano/Desktop/Masters_Macbook_File/Thesis/htseq_outputs/counts"
-
-output_dir  <- "results"
-dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
-dir.create(file.path(output_dir, "volcano"),     showWarnings = FALSE)
-dir.create(file.path(output_dir, "GO"),          showWarnings = FALSE)
-dir.create(file.path(output_dir, "tables"),      showWarnings = FALSE)
-
-```
 
 ```{r extracting htseq counts}
-
+# =============================================================================
 #Creating Separate GABA and Glutamatergic Tables
+# =============================================================================
+
+# read HTSeq count files
 sampleFiles <- list.files(counts_dir, pattern = "*.txt")
 
+# table of metadata
 sampleTable <- data.frame(
   sampleName = sampleFiles,
   fileName   = sampleFiles,
@@ -190,23 +145,30 @@ sampleTable <- data.frame(
   cellType   = factor(c(rep("GABA", 12), rep("Glutamatergic", 12))),
   condition = factor(ifelse(grepl("glia", sampleFiles, ignore.case = TRUE), "glia", "no_glia")))
 
-
+# mouse samples
 mouseTable <- sampleTable[sampleTable$species == "mouse",]
 
+#cell type subsets
 glutamateTable <- mouseTable[mouseTable$cellType == "Glutamatergic",]
 
 GABAtable <- mouseTable[mouseTable$cellType == "GABA",]
+
 ```
 
 ```{r DESEq for all}
 
+# =============================================================================
+# DESEQ2 analysis of samples
+# =============================================================================
+
+# creating DESeq2 dataset to compare glia vs. no glia cultures
 dds_mouse<- DESeqDataSetFromHTSeqCount(
   sampleTable = mouseTable,
   directory   = counts_dir,
   design      = ~ condition
 )
 
-#Filtering low counts
+#filtering low counts and retaining counts with ≥10 counts in at least 6 samples
 
 mouse_counts_before_filter <- cat("Genes before filtering:", nrow(dds_mouse), "\n")
 all_smallestGroupSize <- 6
@@ -214,15 +176,17 @@ all_keep <- rowSums(counts(dds_mouse) >= 10) >= all_smallestGroupSize
 dds_mouse  <- dds_mouse[all_keep, ]
 mouse_counts_after_filter <- cat("Genes after filtering:", nrow(dds_mouse), "\n")
 
+# size factor normalization
 dds_mouse <- estimateSizeFactors(dds_mouse)
 
-#Setting Reference Levels
+# setting reference levels
 dds_mouse$condition <- relevel(dds_mouse$condition, ref = "no_glia")
 
-# Log2 Transformation blind=TRUE
+# rlog Transformation blind=TRUE
 mouse_rld <- rlog(dds_mouse, blind = TRUE)
 mouse_transformed <- mouse_rld
 
+#PCA analysis
 mouse_pcaData <- plotPCA(mouse_transformed,
                    intgroup = c("condition"),
                    returnData = TRUE)
@@ -249,27 +213,31 @@ PCAplot_allSamples <- ggplot(mouse_pcaData, aes(x = PC1, y = PC2,
 
 PCAplot_allSamples
 
-#DESEQ Run All
+# DESeq2 differential expression analysis glia vs. no_glia
 dds_mouse <- DESeq(dds_mouse)
 mouse_dds.res <- results(dds_mouse, contrast=c("condition","glia","no_glia"))
+
+# results to data frame
 df_mouse_dds.res <- data.frame(mouse_dds.res)
 
-#Annotation
+# annotation
 df_mouse_dds.res <- annotate_results(df_mouse_dds.res)
 
 ```
 
-```{r Glutamate DESeq}
+```{r Glutamate}
+# =============================================================================
+# DESEQ2 analysis for glutamatergic samples
+# =============================================================================
 
-#Glutamate DESeqDataSetFromHTSeqCount
-
+# DESeq2 dataset to compare glia vs. no glia cultures ONLY in glutamate
 dds_mouse_glut <- DESeqDataSetFromHTSeqCount(
   sampleTable = glutamateTable,
   directory   = counts_dir,
   design      = ~ condition
 )
 
-#Filtering low counts
+# filtering low counts
 
 cat("Genes before filtering:", nrow(dds_mouse_glut), "\n")
 smallestGroupSize <- 3
@@ -279,10 +247,10 @@ cat("Genes after filtering:", nrow(dds_mouse_glut), "\n")
 
 dds_mouse_glut <- estimateSizeFactors(dds_mouse_glut)
 
-#Setting Reference Levels
+# setting Reference Levels
 dds_mouse_glut$condition <- relevel(dds_mouse_glut$condition, ref = "no_glia")
 
-# Log2 Transformation blind=TRUE
+# rlog Transformation blind=TRUE
 rld <- rlog(dds_mouse_glut, blind = TRUE)
 Glut_transformed <- rld
 
@@ -325,61 +293,7 @@ pheatmap(
   fontsize = 10,
 )
 
-#Filtering low counts
-
-cat("Genes before filtering:", nrow(dds_mouse_glut), "\n")
-smallestGroupSize <- 3
-keep <- rowSums(counts(dds_mouse_glut) >= 10) >= smallestGroupSize
-dds_mouse_glut  <- dds_mouse_glut[keep, ]
-cat("Genes after filtering:", nrow(dds_mouse_glut), "\n")
-
-dds_mouse_glut <- estimateSizeFactors(dds_mouse_glut)
-
-#Setting Reference Levels
-dds_mouse_glut$condition <- relevel(dds_mouse_glut$condition, ref = "no_glia")
-
-# Log2 Transformation blind=TRUE
-rld <- rlog(dds_mouse_glut, blind = TRUE)
-Glut_transformed <- rld
-
-Glut_pcaData <- plotPCA(Glut_transformed,
-                   intgroup = c("condition"),
-                   returnData = TRUE)
-percentVar <- round(100 * attr(Glut_pcaData, "percentVar"), 1)
-
-ggplot(Glut_pcaData, aes(x = PC1, y = PC2,
-                    color = condition,
-                    label = name)) +
-  geom_point(size = 4, alpha = 0.85) +
-  geom_text_repel(size = 3, color = "black", max.overlaps = 20,
-                  box.padding = 0.4) +
-  scale_color_manual(values = c("glia" = "#E63946",
-                                "no_glia" = "#457B9D")) +
-  scale_shape_manual(values = c("glia" = 16, "no_glia" = 17)) +
-  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
-  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
-  coord_fixed() +                    # workflow uses coord_fixed() — keeps aspect ratio
-  labs(title    = paste0("PCA — rlog transformed counts"),
-       subtitle = "Samples should cluster by cell type and glia condition",
-       color    = "Glia") +
-  theme_classic(base_size = 13) +
-  theme(plot.title = element_text(face = "bold"))
-
-sampleDists <- dist(t(assay(Glut_transformed)))
-sampleDistMatrix <- as.matrix(sampleDists)
-rownames(sampleDistMatrix) <- paste(Glut_transformed$condition)
-colnames(sampleDistMatrix) <- NULL
-
-colors <- colorRampPalette(rev(brewer.pal(9, "Blues")))(255)
-
-pheatmap(
-  sampleDistMatrix,
-  clustering_distance_rows = sampleDists,
-  clustering_distance_cols = sampleDists,
-  col      = colors,
-  main     = "Sample-to-sample distances",
-  fontsize = 10,
-)
+dds_mouse_glut <- DESeq(dds_mouse_glut)
 
 ##Initial Try, first alternative (IGNORE for NOW)
 #Filtering low counts
@@ -454,17 +368,17 @@ pheatmap(
   fontsize = 10,
 )
 
+# differential gene analysis with DESEQ2
+dds_mouse_GABA <- DESeq(dds_mouse_GABA)
 ```
 
-```{R DESeq}
-#DESeq Run
-dds_mouse_glut <- DESeq(dds_mouse_GABA)
-dds_mouse_GABA <- DESeq(dds_mouse_GABA)
+```{R DESeq releveling}
 
-#Glut
+# Glut relevels
 mouse_dds.res_glut <- results(dds_mouse_glut, contrast=c("condition","glia","no_glia"))
 df_mouse_dds.res_glut <- data.frame(mouse_dds.res_glut)
-#GABA
+
+# GABA relevels
 mouse_dds.res_GABA <- results(dds_mouse_GABA, contrast=c("condition","glia","no_glia"))
 df_mouse_dds.res_GABA <- data.frame(mouse_dds.res_GABA)
 
@@ -472,16 +386,17 @@ df_mouse_dds.res_GABA <- data.frame(mouse_dds.res_GABA)
 
 ```{r DESeq Results Annotations}
 
-
-#Annotation with Function
+# Annotate glutamatergic results
 df_mouse_dds.res_glut <- annotate_results(df_mouse_dds.res_glut)
+# Annotate GABA results
 df_mouse_dds.res_GABA <- annotate_results(df_mouse_dds.res_GABA)
 
 
-#Prefix Addition and cleaning
+# Adding prefixes to distinguish datasets after merge
 colnames(df_mouse_dds.res_glut) <- paste("glut_", colnames(df_mouse_dds.res_glut), sep = "")
 colnames(df_mouse_dds.res_GABA) <- paste("gb_", colnames(df_mouse_dds.res_GABA), sep = "")
 
+# Restoring ensembl_id for later merging
 df_mouse_dds.res_glut <- df_mouse_dds.res_glut %>%
   rename(
     ensembl_id  = glut_ensembl_id,
@@ -494,7 +409,7 @@ df_mouse_dds.res_GABA <- df_mouse_dds.res_GABA %>%
     gene_symbol = gb_gene_symbol
   )
 
-#Merge Both
+# Mmerging glutamatergic + GABA results
 GABAglut_merged_results <- left_join(
   df_mouse_dds.res_glut,
   df_mouse_dds.res_GABA,
@@ -569,11 +484,15 @@ ggsave("results/scatter_glut_volcano150.pdf", width = 13, height = 11, dpi = 300
 
 ```{r Bullseye Plot 1}
 
+# =============================================================================
+# Bullseye Plot 1: quadrant-based comparison of GABA vs Glutamatergic log2FC
+# =============================================================================
+
 library(ggplot2)
 library(ggrepel)
 library(dplyr)
 
-# Classifying each gene by quadrant + significance 
+# classifying each gene by quadrant + significance 
 
 merged_significance_annotated <- GABAglut_merged_results %>%
   filter(!is.na(gb_log2FoldChange), !is.na(glut_log2FoldChange), #filtering non NA values
@@ -662,9 +581,12 @@ ggsave(file.path(output_dir, "050526_scatter_GABAxGlut.pdf"),
 ```
 
 ```{r Heatmap}
-#To add 
+
+# =============================================================================
+# heatmap from 
 ##signigicant genes from all no glia vs glia
-##Then create a non redundant list from sig glut, sig GABA and sig all
+## metadata from a non redundant list from sig glut, sig GABA and sig all
+# =============================================================================
 
 #Adding Significance to MetaData
 ##GABA
@@ -857,14 +779,13 @@ dev.off()
 
 ```{r heatmap 2}
 
-# ============================================================
-#  HEATMAP -- based on user OG code
-#  Colours   : kept exactly as pasted
-#  Added     : left red bar for red_genes
+# ==============================================================================
+#  HEATMAP FINAL
+#  Added     : left red bar for red_genes, and clear formatting
 #              Nature-tier font sizes + bold/italic formatting
 #              anno_mark labels only for red_genes (right side)
-#              col_anno bug fix: glia_colors -> condition_colors
-# ============================================================
+#              col_anno : glia_colors -> condition_colors
+# ==============================================================================
 
 library(DESeq2)
 library(ComplexHeatmap)
@@ -1081,7 +1002,7 @@ ht_main <- Heatmap(
 ht_final <- ht_main + genelabels
 
 pdf("heatmap_publication.pdf",
-    width       = 114 / 25.4,   # 2-column Nature width
+    width       = 114 / 25.4,   
     height      = 350 / 25.4,   # tall enough for all red gene labels
     useDingbats = FALSE)         # text stays vector-editable in Illustrator
 
@@ -1094,15 +1015,21 @@ draw(
 )
 
 dev.off()
-cat("Done -- heatmap_publication.pdf written.\n")
+cat("Done -- heatmap_final.pdf written.\n")
 
 ```
 
 
 ```{r gsea}
+
+# =============================================================================
+# GSEA ANALYSIS
+# =============================================================================
+
 BiocManager::install("GSVA")
 library(GSVA)
 
+# GSEA — GABA
 GABA_ranked_list2 <- GABAglut_merged_results %>%
   filter(!is.na(gb_log2FoldChange), !is.na(gb_pvalue),
          !is.na(gb_entrez_id), !duplicated(gb_entrez_id)) %>%
@@ -1154,7 +1081,7 @@ pvalue_table = FALSE,
 ES_geom = "line"
 )
 
-ggsave("results/300426_gsea_glut_log2_dotplot.pdf", width = 13, height = 25, dpi = 300)
+ggsave("results/300426_gsea_gaba_log2_dotplot.pdf", width = 13, height = 25, dpi = 300)
 
 gseaplot2(
 GABA_gsea_BPres,
@@ -1372,14 +1299,25 @@ ggsave("results/gsea_dotplot.pdf", width = 13, height = 11, dpi = 300)
 ```
 
 ```{r GO!}
+# ==============================================================================
+# GO ENRICHMENT ANALYSIS
+# GO Biological Process enrichment performed on:
+#   - GABA-only upregulated genes
+#   - Glut-only upregulated genes
+#   - Shared directional signatures
+#   - Opposing-direction signatures
+# ==============================================================================
+
 BiocManager::install("GO.db")
 library(purrr)
 library(dplyr)
 library(ggplot2)
 
 #---------------Significant Genes for GO enrichment ---------------
-#Glut
+# Glutamate transcripts
 
+
+## quadrant of only transcripts which were up in glutamatergic neurons
 enrichlist_up_glut_ONLY <- merged_significance_annotated %>%
   filter(quadrant == "Up Glut only")
 
@@ -1392,6 +1330,7 @@ GlutUpOnly_EnrichRes <- enrichGO(gene = enrichlist_up_glut_ONLY$ensembl_id,
                    qvalueCutoff  = 0.05,
                    minGSSize     = 15)
 
+### single plot
 enrichPlot_GlutUpOnly <- dotplot(GlutUpOnly_EnrichRes,
       orderBy = "GeneRatio",
       size = "GeneRatio",
@@ -1401,10 +1340,7 @@ enrichPlot_GlutUpOnly <- dotplot(GlutUpOnly_EnrichRes,
       label_format = 80
 )
 
-enrichPlot_GlutUpOnly
-
-ggsave("results/050526_enrichPlot_GlutUpOnly.jpeg", width = 13, height = 11, dpi = 300)
-
+## quadrant of transcriptsup in glutamatergic neurons and down in GABAergic
 enrichlist_up_glut_downgb <- merged_significance_annotated %>%
   filter(quadrant %in% c("Down GABA / Up Glut"))
 
@@ -1418,7 +1354,7 @@ GlutUpGBdown_EnrichRes <- enrichGO(gene = enrichlist_up_glut_downgb$ensembl_id,
                    qvalueCutoff  = 0.05,
                    minGSSize     = 15)
 
-###Plotting Enrich Results
+### Plotting Enrich Results
 enrichPlot_GlutUpGBdown <- dotplot(GlutUpGBdown_EnrichRes,
       orderBy = "GeneRatio",
       size = "GeneRatio",
@@ -1429,9 +1365,10 @@ enrichPlot_GlutUpGBdown <- dotplot(GlutUpGBdown_EnrichRes,
 )
 
 
+## quadrant of all transcripts up in glutamatergic neurons 
 
 enrichlist_up_glut <- merged_significance_annotated %>%
-  filter(sig_glut & glut_log2FoldChange > 1.5)
+  filter(sig_glut == "TRUE" & glut_log2FoldChange > 1.5)
 
 GlutUpALL_EnrichRes <- enrichGO(gene = enrichlist_up_glut$ensembl_id,
                    OrgDb = org.Mm.eg.db,
@@ -1440,25 +1377,35 @@ GlutUpALL_EnrichRes <- enrichGO(gene = enrichlist_up_glut$ensembl_id,
                    pAdjustMethod = "BH",
                    pvalueCutoff = 0.05,
                    qvalueCutoff  = 0.05,
-                   minGSSize     = 15
-                   )
+                   minGSSize     = 15)
 
-
+### single plots
 enrichPlot_GlutUpAll <- dotplot(GlutUpALL_EnrichRes,
       orderBy = "GeneRatio",
       size = "GeneRatio",
       color = "p.adjust",
       title = "Top 20 of Glutamatergic GO Enrichment",
       showCategory = 20,
-      label_format = 80
-)
+      label_format = 80)
 
+enrichlist_Glutonly_nd_upGlut_downgb <- merged_significance_annotated %>%
+  filter(quadrant %in% c("Up Glut only", "Down GABA / Up Glut"))
+
+GlutOnly_n_UpGlut_gb_EnrichRes <- enrichGO(gene = enrichlist_Glutonly_nd_upGlut_downgb$ensembl_id,
+                   OrgDb = org.Mm.eg.db,
+                   keyType = "ENSEMBL",
+                   ont = "BP",
+                   pAdjustMethod = "BH",
+                   pvalueCutoff = 0.05,
+                   qvalueCutoff  = 0.05,
+                   minGSSize     = 15)
 
 ggsave("results/043026_GlutUpAll_enrichPlot.jpeg", width = 13, height = 11, dpi = 300)
 
 #------------------------------------------------------------------------------------------
 
 #GABA
+
 ##Enrich GABA Up Only 
 enrichlist_up_gb <- merged_significance_annotated %>%
   filter(quadrant == "Up GABA only")
@@ -1480,11 +1427,24 @@ enrichPlot_GbUpOnly <- dotplot(GbUpOnly_EnrichRes,
       showCategory = 20,
       label_format = 80
 )
-##Enrich GABA Up Only and GABA Up Glut Down
-enrichlist_up_gb_downglut <- merged_significance_annotated %>%
-  filter(quadrant %in% c("Up GABA / Down Glut"))
+##Enrich GABA Up Glut Down (not used because most was noise, mapped to singular pathways)
+#enrichlist_up_gb_downglut <- merged_significance_annotated %>%
+  #filter(quadrant %in% c("Up GABA / Down Glut"))
 
-GbUp_downglut_EnrichRes <- enrichGO(gene = enrichlist_up_gb_downglut$ensembl_id,
+#GbUp_downglut_EnrichRes <- enrichGO(gene = enrichlist_up_gb_downglut$ensembl_id,
+  #                 OrgDb = org.Mm.eg.db,
+  #                 keyType = "ENSEMBL",
+  #                 ont = "BP",
+  #                 pAdjustMethod = "BH",
+  #                 pvalueCutoff = 0.05,
+  #                 qvalueCutoff  = 0.05,
+  #                 minGSSize     = 15)
+
+##Enrich GABA Up Glut Down
+enrichlist_GBonly_nd_upGB_downGlut <- merged_significance_annotated %>%
+  filter(quadrant %in% c("Up GABA only", "Up GABA / Down Glut"))
+
+GBonly_and_GBglut_EnrichRes <- enrichGO(gene = enrichlist_GBonly_nd_upGB_downGlut$ensembl_id,
                    OrgDb = org.Mm.eg.db,
                    keyType = "ENSEMBL",
                    ont = "BP",
@@ -1493,22 +1453,10 @@ GbUp_downglut_EnrichRes <- enrichGO(gene = enrichlist_up_gb_downglut$ensembl_id,
                    qvalueCutoff  = 0.05,
                    minGSSize     = 15)
 
-###Plotting Enrich Results
-enrichPlot_GbUp_downglut <- dotplot(GbUp_downglut_EnrichRes,
-      orderBy = "GeneRatio",
-      size = "GeneRatio",
-      color = "p.adjust",
-      title = "Top 20 of GABA ALL GO Enrichment",
-      showCategory = 20,
-      label_format = 80
-)
-
 
 enrichlist_up_gaba <- merged_significance_annotated %>%
-  filter(sig_gb == "TRUE", & gb_log2FoldChange > 1.5)
+  filter(sig_gb == "TRUE" & gb_log2FoldChange > 1.5)
 
-enrichlist_up_glut <- merged_significance_annotated %>%
-  filter(sig_glut & glut_log2FoldChange > 1.5)
 
 GabaUpALL_EnrichRes <- enrichGO(gene = enrichlist_up_gaba$ensembl_id,
                    OrgDb = org.Mm.eg.db,
@@ -1517,7 +1465,8 @@ GabaUpALL_EnrichRes <- enrichGO(gene = enrichlist_up_gaba$ensembl_id,
                    pAdjustMethod = "BH",
                    pvalueCutoff = 0.05,
                    qvalueCutoff  = 0.05,
-                   minGSSize     = 15)
+                   minGSSize     = 15
+                   )
 
 enrichPlot_GabaUpAll <- dotplot(GabaUpALL_EnrichRes,
       orderBy = "GeneRatio",
@@ -1531,19 +1480,20 @@ enrichPlot_GabaUpAll <- dotplot(GabaUpALL_EnrichRes,
 ggsave("results/043026_gabaUpALL_enrichPlot.jpeg", width = 13, height = 11, dpi = 300)
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Creating Combined Dotplot
+# ──────────────────────────────────────────────────────────────────────────────
 
-#Creating Combined Dotplot
+# list of all enrich results
 enrichgo_results <- list(
-  "GABA Up Only" = GbUpOnly_EnrichRes,
-  "All GABA Up"  = GabaUpALL_EnrichRes,
-  "All Glut Up"  = GlutUpALL_EnrichRes,
-  "Glut Up Only" = GlutUpOnly_EnrichRes,
-  "GABA up, Glutamate Down" = GbUp_downglut_EnrichRes,
-  "Up Glutamate, Gaba Down" = GlutUpGBdown_EnrichRes
+"a + b + c"  = GabaUpALL_EnrichRes,
+"a + d + e"  = GlutUpALL_EnrichRes,
+"b + c" = GBonly_and_GBglut_EnrichRes,
+"d + e" = GlutOnly_n_UpGlut_gb_EnrichRes,
+"b" = GbUpOnly_EnrichRes,
+"e" = GlutUpOnly_EnrichRes
 )
 
-# Function to create a data frame from enrichGO result ──────────────────────
-# Function to extract and clean enrichGO result
+# Function to extract and clean enrichGO result ────────────────────────────────
 get_enrich_df <- function(obj) {
   if (inherits(obj, "enrichResult")) {
     df <- obj@result
@@ -1551,20 +1501,19 @@ get_enrich_df <- function(obj) {
     df <- obj
   }
   
-  # Filter out 1/1 GeneRatio terms here -- before slice_head(n=20)
-  # so your top 20 are always biologically meaningful
+  # Filtering out 1/1 GeneRatio terms here before getting top 20 results
   df %>%
     mutate(
       Count_hits = as.numeric(sub("/.*", "", GeneRatio)),
       Count_bg   = as.numeric(sub(".*/", "", BgRatio))
     ) %>%
     filter(
-      Count_hits >= 3,    # at least 3 of your genes must hit the term
+      Count_hits >= 3,    # at least 3 of the genes must hit the term
       Count_bg   >= 15    # term must have >= 15 genes in background
     )
 }
 
-# Combining top 20 per result into one data frame ─────────────────────────
+# combining top 20 per result into one data frame ─────────────────────────
 plot_data <- map_dfr(names(enrichgo_results), function(nm) {
   get_enrich_df(enrichgo_results[[nm]]) %>%
     filter(!is.na(p.adjust), p.adjust < 0.05) %>%
@@ -1575,7 +1524,8 @@ plot_data <- map_dfr(names(enrichgo_results), function(nm) {
 
 cat("Total terms to plot:", nrow(plot_data), "\n")
 
-# Build plot data frame ───────────────────────────────────────────────────
+# building the plot df ─────────────────────────────────────────────────────────
+
 df_dot <- plot_data %>%
   dplyr::select(Description, cluster, Count, GeneRatio, p.adjust) %>%
   mutate(
@@ -1590,8 +1540,7 @@ df_dot <- plot_data %>%
                             order(plot_data$p.adjust)])))
   )
 
-
-
+# chossing pathways to appear bolded in red
 highlighted_pathways <- c(
   "regulation of neurogenesis",
   "negative regulation of cell development",
@@ -1608,7 +1557,7 @@ highlighted_pathways <- c(
   "protein glycosylation"
 )
 
-# named vector for replacement labels
+# named vector to replaceme pathways label format
 label_format <- setNames(
   ifelse(
     levels(df_dot$Description) %in% highlighted_pathways,
@@ -1629,8 +1578,10 @@ label_format <- setNames(
   levels(df_dot$Description)
 )
 
+# applying format
 scale_y_discrete(labels = label_format)
 
+# generating plot
 ggplot(df_dot, aes(x = cluster, y = Description)) +
 
   geom_point(aes(size = GeneRatio, color = logFDR)) +
@@ -1677,13 +1628,15 @@ ggplot(df_dot, aes(x = cluster, y = Description)) +
       linewidth = 0.3    )
   )
 
-ggsave(file.path(output_dir, "200526enrichGO_dotplot_20pathways.pdf"),
-       width = 11, height = 20, dpi = 300)
+ggsave(file.path(output_dir, "210526enrichGO_dotplot_20pathways.pdf"),
+       width = 11, height = 15, dpi = 300)
 
 ```
 
-```{r}
+```{r enrichGO processing}
+# ==============================================================================
 #Creating Data Frames from enrich results
+# ==============================================================================
 GlutUp_GbDown_df <- get_enrich_df(GlutUpGBdown_EnrichRes)
 GbOnly_df <- get_enrich_df(GbUpOnly_EnrichRes)
 GlutUp_df <- get_enrich_df(GlutUpAll_EnrichRes)
@@ -1720,7 +1673,8 @@ GlutOnly_matched <- select_pathways_and_match(
 
 #Creating labels based on Enrich Results for Scatter Plot
 
-enrichlist_up_glut <- GlutOnly_matched %>%
+enrichlist_up_glut <- GlutOnly_matched %>% 
+  filter(Description == "regulation of leukocyte migration") %>% 
   pull(gene_symbol)
 
 enrichlist_up_glut_downgb <- GlutUp_matched %>%

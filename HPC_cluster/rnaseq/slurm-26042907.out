@@ -1,0 +1,26 @@
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 4
+Rules claiming more threads will be scaled down.
+Provided resources: mem_mb=1000, mem_mib=954, disk_mb=1000, disk_mib=954
+Conda environments: ignored
+Select jobs to execute...
+
+[Thu May 14 15:54:20 2026]
+rule sort_rat:
+    input: alignment/GABA_3_rat_Aligned.out.bam
+    output: alignment/GABA_3_rat.sorted.bam
+    jobid: 0
+    reason: Forced execution
+    wildcards: sample=GABA_3
+    threads: 4
+    resources: mem_mb=1000, mem_mib=954, disk_mb=1000, disk_mib=954, tmpdir=/data/cephfs-1/home/users/falo10_c/scratch/tmp
+
+
+        samtools sort -@ 4 -O bam alignment/GABA_3_rat_Aligned.out.bam -o alignment/GABA_3_rat.sorted.bam
+        rm alignment/GABA_3_rat_Aligned.out.bam
+        
+[bam_sort_core] merging from 0 files and 4 in-memory blocks...
+[Thu May 14 15:54:20 2026]
+Finished job 0.
+1 of 1 steps (100%) done

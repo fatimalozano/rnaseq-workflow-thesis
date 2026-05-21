@@ -1,0 +1,26 @@
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 4
+Rules claiming more threads will be scaled down.
+Provided resources: mem_mb=7210, mem_mib=6876, disk_mb=7210, disk_mib=6876
+Conda environments: ignored
+Select jobs to execute...
+
+[Thu May 14 15:51:30 2026]
+rule sort_mouse:
+    input: alignment/Glutglia_1_mouse_Aligned.out.bam
+    output: alignment/Glutglia_1_mouse.sorted.bam
+    jobid: 0
+    reason: Forced execution
+    wildcards: sample=Glutglia_1
+    threads: 4
+    resources: mem_mb=7210, mem_mib=6876, disk_mb=7210, disk_mib=6876, tmpdir=/data/cephfs-1/home/users/falo10_c/scratch/tmp
+
+
+        samtools sort -@ 4 -O bam alignment/Glutglia_1_mouse_Aligned.out.bam -o alignment/Glutglia_1_mouse.sorted.bam
+        rm alignment/Glutglia_1_mouse_Aligned.out.bam
+        
+[bam_sort_core] merging from 4 files and 4 in-memory blocks...
+[Thu May 14 15:54:14 2026]
+Finished job 0.
+1 of 1 steps (100%) done

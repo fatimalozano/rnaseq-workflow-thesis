@@ -1,0 +1,35 @@
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 16
+Rules claiming more threads will be scaled down.
+Provided resources: mem_mb=36384, mem_mib=34699, disk_mb=10467, disk_mib=9983
+Conda environments: ignored
+Select jobs to execute...
+
+[Thu May 14 15:51:56 2026]
+rule alignrat:
+    input: alignment/GABA_3_mouse_Unmapped.out.mate1, /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/rat_star_index, /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.115.gtf
+    output: alignment/GABA_3_rat_Aligned.out.bam
+    log: logs/GABA_3_rat_align.log
+    jobid: 0
+    reason: Forced execution
+    wildcards: sample=GABA_3
+    threads: 16
+    resources: mem_mb=36384, mem_mib=34699, disk_mb=10467, disk_mib=9983, tmpdir=/data/cephfs-1/home/users/falo10_c/scratch/tmp, time=04:00:00
+
+
+        STAR --genomeDir /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/rat_star_index         --outFileNamePrefix alignment/GABA_3_rat_         --readFilesIn alignment/GABA_3_mouse_Unmapped.out.mate1         --runThreadN 16         --outSAMtype BAM Unsorted         --sjdbGTFfile /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.115.gtf         --outFilterMismatchNmax 1
+
+        
+	/data/cephfs-1/work/groups/newman/users/falo10_c/miniforge/envs/RNAseq2/bin/STAR-avx2 --genomeDir /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/rat_star_index --outFileNamePrefix alignment/GABA_3_rat_ --readFilesIn alignment/GABA_3_mouse_Unmapped.out.mate1 --runThreadN 16 --outSAMtype BAM Unsorted --sjdbGTFfile /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.115.gtf --outFilterMismatchNmax 1
+	STAR version: 2.7.11b   compiled: 2025-11-14T12:06:42+0000 :/opt/conda/conda-bld/star_1763121846936/work/source
+May 14 15:51:56 ..... started STAR run
+May 14 15:51:56 ..... loading genome
+May 14 15:51:58 ..... processing annotations GTF
+May 14 15:52:01 ..... inserting junctions into the genome indices
+May 14 15:52:14 ..... started mapping
+May 14 15:53:23 ..... finished mapping
+May 14 15:53:23 ..... finished successfully
+[Thu May 14 15:53:24 2026]
+Finished job 0.
+1 of 1 steps (100%) done

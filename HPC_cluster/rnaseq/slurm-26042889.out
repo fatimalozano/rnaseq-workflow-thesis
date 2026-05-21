@@ -1,0 +1,42 @@
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 2
+Rules claiming more threads will be scaled down.
+Provided resources: mem_mb=1000, mem_mib=954, disk_mb=1000, disk_mib=954
+Conda environments: ignored
+Select jobs to execute...
+
+[Thu May 14 15:52:35 2026]
+rule htseq_rat:
+    input: alignment/GABA_2_rat.sorted.bam
+    output: counts/GABA_2_rat.counts.txt
+    jobid: 0
+    reason: Forced execution
+    wildcards: sample=GABA_2
+    resources: mem_mb=1000, mem_mib=954, disk_mb=1000, disk_mib=954, tmpdir=/data/cephfs-1/home/users/falo10_c/scratch/tmp
+
+
+        htseq-count -f bam -r pos -s no -i gene_id alignment/GABA_2_rat.sorted.bam /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.115.gtf > counts/GABA_2_rat.counts.txt
+        
+100000 GFF lines processed.
+200000 GFF lines processed.
+300000 GFF lines processed.
+400000 GFF lines processed.
+500000 GFF lines processed.
+600000 GFF lines processed.
+700000 GFF lines processed.
+800000 GFF lines processed.
+900000 GFF lines processed.
+1000000 GFF lines processed.
+1100000 GFF lines processed.
+1200000 GFF lines processed.
+1300000 GFF lines processed.
+1400000 GFF lines processed.
+1500000 GFF lines processed.
+1600000 GFF lines processed.
+1649771 GFF lines processed.
+100000 alignment records processed.
+125443 alignment records processed.
+[Thu May 14 15:54:21 2026]
+Finished job 0.
+1 of 1 steps (100%) done

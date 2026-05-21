@@ -1,0 +1,20 @@
+---
+samples:
+    GABA_1: GABAergic_noGlia_rep1_R
+    GABA_2: GABAergic_noGlia_rep2_R
+    GABA_3: GABAergic_noGlia_rep3_R
+    GABAglia_1: GABAergic_withGlia_rep1_R
+    GABAglia_2: GABAergic_withGlia_rep2_R
+    GABAglia_3: GABAergic_withGlia_rep3_R
+    Glut_1: Glutamatergic_noGlia_rep1_R
+    Glut_2: Glutamatergic_noGlia_rep2_R
+    Glut_3: Glutamatergic_noGlia_rep3_R
+    Glutglia_1: Glutamatergic_withGlia_rep1_R
+    Glutglia_2: Glutamatergic_withGlia_rep2_R
+    Glutglia_3: Glutamatergic_withGlia_rep3_R
+mouse_genomedir: /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38
+mouse_star_index: /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/mouse_star_index
+mouse_gtf_file: /data/cephfs-1/home/users/falo10_c/work/genomes/GRCm39/ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M38/gencode.vM38.basic.annotation.gtf
+rat_genomedir: /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115
+rat_star_index: /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/rat_star_index
+rat_gtf_file: /data/cephfs-1/home/users/falo10_c/work/genomes/Rat/ftp.ensembl.org/pub/release-115/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.115.gtf
